@@ -63,6 +63,12 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(top_expense["total"], 1)
         self.assertEqual(top_expense["items"][0]["amount"], 100.0)
 
+    def test_signed_ledger_order(self):
+        import_bytes(self.db, "test.csv", alipay_csv())
+        for order, expected in (("signed_asc", [100, 20, 50]), ("signed_desc", [50, 20, 100]),
+                                ("time_asc", [100, 20, 50]), ("time_desc", [50, 20, 100])):
+            self.assertEqual([x["amount"] for x in transactions(self.db, {"sort": order})["items"]], expected)
+
     def test_same_order_updates_without_creating_duplicate(self):
         import_bytes(self.db, "支付宝交易明细.csv", alipay_csv())
         changed_content = alipay_csv().decode("gb18030").replace("100.00", "110.00").encode("gb18030")

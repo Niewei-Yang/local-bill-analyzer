@@ -48,6 +48,27 @@ class AccessTests(unittest.TestCase):
                 self.assertFalse(request.check_access(require_cloud=True))
                 request.send_error_json.assert_called_once_with("部署尚未配置：需要 PostgreSQL 的 DATABASE_URL", 503)
 
+    def test_surge_cors(self):
+        request = object.__new__(handler)
+        request.path = "/api/rules"
+        request.command = "POST"
+        request.headers = {"Origin": "https://neewii-bill.surge.sh", "Sec-Fetch-Site": "cross-site"}
+        request.send_error_json = Mock()
+        request.send_header = Mock()
+        request.send_response = Mock()
+        request.end_headers = Mock()
+        request.wfile = Mock()
+        request.do_OPTIONS()
+        request.send_response.assert_called_once_with(204)
+        with patch.dict(os.environ, {"APP_USERNAME": "admin", "APP_PASSWORD": "example-secret"}):
+            self.assertFalse(request.check_access())
+            request.headers["Authorization"] = "Basic " + base64.b64encode(b"admin:example-secret").decode()
+            self.assertTrue(request.check_access())
+            request.headers["Origin"] += ".example.com"
+            self.assertFalse(request.check_access())
+            request.do_OPTIONS()
+            request.send_error_json.assert_called_with("来源未授权", 403)
+
     def test_credentials_and_cross_site_requests(self):
         with patch.dict(os.environ, {"APP_USERNAME": "admin", "APP_PASSWORD": "test-password-with-length"}):
             good = "Basic " + base64.b64encode(b"admin:test-password-with-length").decode()

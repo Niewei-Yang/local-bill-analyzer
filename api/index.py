@@ -13,6 +13,28 @@ def prepare_database(url):
 
 class handler(BillRequestHandler):
     cloud = True
+
+    def surge_request(self):
+        return (self.path.startswith("/api/") and
+                self.headers.get("Origin") == "https://neewii-bill.surge.sh")
+
+    def end_headers(self):
+        if self.surge_request():
+            self.send_header("Access-Control-Allow-Origin", "https://neewii-bill.surge.sh")
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Expose-Headers", "Content-Disposition")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        if not self.surge_request():
+            self.send_error_json("来源未授权", 403)
+            return
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Filename")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.end_headers()
+
     @property
     def db_path(self):
         return os.environ.get("DATABASE_URL", "")

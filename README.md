@@ -8,6 +8,10 @@
 
 ## 云端使用
 
+[Surge 入口](https://neewii-bill.surge.sh) 和 [Vercel 入口](https://neewii-bill.vercel.app) 共用同一套前端、登录账号和 Neon 账本。Surge 托管静态资源，所有读写都通过 Vercel API 完成。若当前网络无法连接该 API，Surge 也无法加载账单。Surge 刷新后需要重新登录。
+
+在「账本管理」修改月度预算并保存到云端，另一个入口刷新后会加载相同额度。过去仅保存在 Vercel 浏览器的自定义预算需在该入口确认保存。预算独立于交易备份。
+
 打开[个人账单分析](https://neewii-bill.vercel.app)，使用设置的账号密码登录，即可查看和导入账单。同一云端账本可在电脑和手机上访问；刷新页面或重新部署后，已导入的记录仍会保留。
 
 ## 本地运行

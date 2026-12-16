@@ -77,6 +77,10 @@ def postgres_schema(sqlite_schema: str) -> str:
         "DEFAULT CURRENT_TIMESTAMP", "DEFAULT (to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))"
     )
     return schema + """
+CREATE TABLE IF NOT EXISTS ledger_budget (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    cents BIGINT NOT NULL CHECK(cents BETWEEN 0 AND 100000000000)
+);
 CREATE TABLE IF NOT EXISTS database_backups (
     id BIGSERIAL PRIMARY KEY,
     filename TEXT NOT NULL,

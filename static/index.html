@@ -5,96 +5,77 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="汇总微信、支付宝与校内收入账单，查看收支趋势、消费分类和每日明细。">
+  <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://neewii-bill.vercel.app; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>个人账单分析</title>
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
   <link rel="stylesheet" href="/styles.css">
-</head>
+<link rel="stylesheet" href="/layout.css"></head>
 <body>
-  <main class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-heading">
-          <img class="brand-logo" src="/logo.svg" width="60" height="60" alt="">
-          <div>
-            <p class="eyebrow">PERSONAL BILL ANALYTICS</p>
-            <h1>个人账单分析</h1>
-          </div>
-        </div>
-        <p id="periodText" class="muted">正在读取账本…</p>
-      </div>
-      <div class="topbar-tools">
-        <div class="upload-area">
-          <input id="fileInput" type="file" accept=".xlsx,.csv,.xls" multiple hidden>
-          <button id="uploadButton" class="button primary" type="button">导入新账单</button>
-          <p class="micro">支持微信 XLSX、支付宝 CSV、校内收入 XLS</p>
-        </div>
-        <div class="database-area">
-          <input id="databaseFileInput" type="file" accept=".db,.sqlite,.sqlite3" hidden>
-          <div class="database-buttons">
-            <button id="exportDatabaseButton" class="button" type="button">导出备份</button>
-            <button id="importDatabaseButton" class="button" type="button">恢复账本</button>
-          </div>
-          <p class="micro">恢复会替换当前账本，原账本将自动备份</p>
-        </div>
-      </div>
-    </header>
-
-    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
-
-    <section class="filters" aria-label="分析筛选">
-      <label>开始日期<input id="startDate" type="date"></label>
-      <label>结束日期<input id="endDate" type="date"></label>
-      <label>平台
-        <select id="platformFilter">
+<header class="site"><div class="wrap header">
+  <a href="#home" class="brand"><img src="/logo.svg" width="34" height="34" alt="">我的账本</a>
+  <nav class="tabs" aria-label="主导航"><a href="#home">总览</a><a href="#records">交易明细</a><a href="#analysis">消费分析</a><a href="#manage">账本管理</a></nav>
+  <div class="actions"><details id="book"><summary><i data-icon="book"></i><span id="mode"></span><i data-icon="down"></i></summary>
+  <div class="popover"><button id="logout" class="button" hidden>退出登录</button><p id="hint"></p></div></details>
+  <input id="fileInput" type="file" accept=".xlsx,.csv,.xls" multiple hidden>
+  <button class="button primary" id="uploadButton"><i data-icon="upload"></i>导入账单</button></div>
+</div></header>
+<main class="wrap">
+<div class="pagehead"><div class="row"><h1>收支总览</h1><button id="about" title="查看计算口径" aria-label="查看计算口径"><i data-icon="info"></i></button></div>
+<div id="filters" class="row"><details id="dates"><summary><i data-icon="calendar"></i><span id="periodText">全部日期</span><i data-icon="down"></i></summary>
+<div class="popover"><label>开始日期<input id="startDate" type="date"></label><label>结束日期<input id="endDate" type="date"></label>
+<div class="row"><button id="clearFilters" class="button">重置</button><button class="button primary" id="applyFilters">应用</button></div></div></details>
+<label class="platform"><i data-icon="filter"></i><select id="platformFilter" aria-label="筛选平台">
           <option value="">全部平台</option>
           <option value="微信">微信</option>
           <option value="支付宝">支付宝</option>
           <option value="校内收入">校内收入</option>
         </select>
-      </label>
-      <label>趋势粒度
-        <select id="granularity">
-          <option value="month">按月</option>
-          <option value="week">按周</option>
-          <option value="day">按天</option>
-        </select>
-      </label>
-      <button id="applyFilters" class="button" type="button">应用筛选</button>
-      <button id="clearFilters" class="button ghost" type="button">清除</button>
-    </section>
-
-    <section class="stats" aria-label="账单概览">
-      <article class="stat"><span>净支出</span><strong id="netSpend">—</strong><small id="expenseMeta">—</small></article>
-      <article class="stat"><span>非退款收入</span><strong id="income">—</strong><small>微信转账、二维码收款、群收款抵扣净支出</small></article>
-      <article class="stat"><span>收入减净支出</span><strong id="cashGap">—</strong><small>所选账单期</small></article>
-      <article class="stat"><span>日均净支出</span><strong id="dailyAverage">—</strong><small id="medianMeta">—</small></article>
-    </section>
-
-    <section class="section">
-      <div class="section-title"><div><h2>平台构成</h2><p class="muted">按扣除退款和微信收款后的净支出</p></div></div>
-      <div id="platformBar" class="platform-bar" aria-label="平台支出构成"></div>
-      <div id="platformLegend" class="legend"></div>
-    </section>
-
-    <section class="section">
-      <div class="section-title">
-        <div><h2 id="trendTitle">月度支出与构成</h2><p id="trendHint" class="muted">按当前分类规则汇总，末月可能是不完整月份</p></div>
-      </div>
-      <div id="monthlyLegend" class="legend compact"></div>
-      <div class="budget-setting">
-        <label for="monthlyBudget">月参考额度（元）</label>
-        <input id="monthlyBudget" type="number" min="0" max="1000000000" step="0.01" value="4500" inputmode="decimal" aria-describedby="budgetHint">
-        <span id="budgetHint" class="muted" aria-live="polite">周额度自动折算，设置保存在当前浏览器。</span>
-      </div>
-      <nav class="trend-pager" aria-label="趋势图翻页">
-        <button id="trendPrev" class="button ghost" type="button" aria-label="查看更早时段" aria-controls="monthlyChart" disabled>←</button>
-        <span id="trendPageInfo" class="muted" aria-live="polite"></span>
-        <button id="trendNext" class="button ghost" type="button" aria-label="查看较新时段" aria-controls="monthlyChart" disabled>→</button>
-      </nav>
-      <div class="trend-chart"><svg id="monthlyChart" class="monthly-chart" role="img" aria-label="分类支出堆叠柱状图"></svg></div>
-      <div id="trendDetail" class="trend-detail" hidden>
+      <i data-icon="down"></i></label></div></div>
+<div id="notice" class="notice" role="status" hidden></div>
+<div id="scope" hidden><button class="button" id="resetScope"></button></div>
+<dialog id="signIn" aria-labelledby="loginTitle">
+  <form id="loginForm" method="dialog">
+    <img src="/logo.svg" width="44" height="44" alt="">
+    <h2 id="loginTitle">登录云端账本</h2>
+    <label>用户名<input name="username" autocomplete="username" required></label>
+    <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="button primary" type="submit">登录</button>
+    <span class="error" id="loginError" role="alert"></span>
+  </form>
+</dialog>
+<dialog id="formula"><form method="dialog"><button aria-label="关闭">×</button></form><h2>计算口径</h2>
+<p>净支出 = 总支出 − 退款 − 微信收款。微信收款包括转账、二维码收款和群收款。</p>
+<p>总支出为所有支出交易的原始金额，尚未扣除退款和微信收款。</p>
+<p>收入包含微信收款和校内收入等入账金额，不含退款。</p>
+<p>日均净支出 = 净支出 ÷ 所选时段的自然日天数。</p>
+<p id="expenseMeta"></p><p id="medianMeta"></p><p>分类环图按净支出为正的类别计算占比，完整抵扣见消费分析。</p></dialog>
+<section id="home" data-view>
+<div id="empty" class="section" hidden><h2>账本还没有交易</h2><p>导入微信 XLSX、支付宝 CSV 或校内收入 XLS，或从备份恢复。</p><button class="button primary" id="emptyImport">导入账单</button> <a class="button" href="#manage">恢复备份</a></div>
+<div class="metrics">
+  <article class="metric"><div><i data-icon="wallet"></i>净支出</div><strong id="netSpend">—</strong></article>
+  <article class="metric"><div><i data-icon="expense"></i>总支出</div><strong id="grossExpense">—</strong></article>
+  <article class="metric"><div><i data-icon="income"></i>收入</div><strong id="income">—</strong></article>
+  <article class="metric"><div><i data-icon="average"></i>日均净支出</div><strong id="dailyAverage">—</strong></article>
+</div>
+<div class="charts">
+<section class="section chartcard">
+<div class="cardhead"><h2>支出趋势</h2>
+<div class="row">
+<div class="segments" id="units"><button data-unit="month">月</button><button data-unit="week">周</button><button data-unit="day">日</button></div>
+<button id="styleToggle" class="button square" title="切换分类柱状图"><i data-icon="bars"></i></button>
+</div></div>
+<select id="granularity" hidden><option value="month">月</option><option value="week" selected>周</option><option value="day">日</option></select>
+<div class="trend-pager"><span id="trendTitle"></span><div class="row"><button id="trendPrev" aria-label="更早"><i data-icon="left"></i></button><span id="trendPageInfo"></span><button id="trendNext" aria-label="更新"><i data-icon="right"></i></button></div></div>
+<div id="monthlyLegend" class="legend compact"></div>
+<div class="trend-chart"><svg id="monthlyChart" class="monthly-chart" aria-label="净支出趋势"></svg><div id="tip" hidden></div></div>
+</section>
+<section class="section composition"><div class="cardhead"><div class="row"><h2>支出分类</h2><span class="muted" id="selectionLabel"></span></div><a href="#analysis" aria-label="查看消费分析"><i data-icon="diagonal"></i></a></div>
+<div id="distribution"></div></section>
+</div>
+<div id="trendDetail" class="trend-detail" hidden>
         <div class="trend-detail-head">
-          <div><p class="micro">选中时段</p><h3 id="trendDetailTitle">—</h3><p id="trendDetailMeta" class="muted">—</p></div>
+          <div><h3 id="trendDetailTitle">—</h3><p id="trendDetailMeta" class="muted">—</p></div>
           <button id="closeTrendDetail" class="button ghost" type="button">关闭</button>
         </div>
         <div class="trend-detail-stats">
@@ -108,8 +89,8 @@
           <h3>每日累计净支出与校内收入</h3>
           <p id="dailyGrowthMeta" class="muted"></p>
           <div id="growthExpenseFilter" class="growth-expense-filter" hidden>
-            <label><input id="excludeLargeExpenses" type="checkbox" aria-describedby="expenseFilterHint">排除单笔 ≥ 1000 元支出</label>
-            <span id="expenseFilterHint" class="micro" aria-live="polite">仅影响本月折线图，统计与交易明细保持完整。</span>
+            <label><input id="excludeLargeExpenses" type="checkbox" aria-describedby="expenseFilterHint">仅此图排除单笔 ≥ ¥1,000</label>
+            <span id="expenseFilterHint" class="micro" aria-live="polite"></span>
           </div>
           <div class="growth-legend"><span>实际累计净支出</span><span class="plan">计划累计支出</span><span class="budget">整期额度</span><span class="school-income">校内税后收入累计</span></div>
           <div class="chart-scroll"><svg id="dailyGrowthChart" class="monthly-chart" role="img" aria-label="每日实际累计净支出、计划累计支出、整期额度及校内税后收入累计"></svg></div>
@@ -131,9 +112,27 @@
           </section>
         </div>
       </div>
+<section class="section latest"><div class="cardhead"><h2>最近交易</h2><a href="#records">查看全部 <i data-icon="right"></i></a></div><div id="latest"></div></section>
+</section>
+<section id="records" data-view hidden><section class="section">
+      <div class="section-title"><div><h2>交易记录</h2><p id="recentHint" class="muted">展示当前筛选结果中的交易记录</p></div></div>
+      <div class="table-wrap">
+        <table class="recent-table"><thead><tr>
+          <th scope="col"><button type="button" data-sort="time">时间</button></th>
+          <th scope="col" class="number"><button type="button" data-sort="amount">金额</button></th>
+          <th>星期</th><th>平台</th><th>类别</th><th>交易对方</th><th>说明</th></tr></thead><tbody id="recentTable"></tbody></table>
+      </div>
+      <nav id="recentPager" class="pager" aria-label="交易记录分页" hidden>
+        <button id="recentPrev" class="button ghost" type="button">上一页</button>
+        <span id="recentPageInfo" class="muted">—</span>
+        <button id="recentNext" class="button ghost" type="button">下一页</button>
+      </nav>
     </section>
 
-    <div class="two-column">
+    </section>
+<section id="analysis" data-view hidden>
+<section class="section"><h2>各平台净支出</h2><div id="platformBar" class="platform-bar"></div><div id="platformLegend" class="legend"></div></section>
+<div class="two-column">
       <section class="section">
         <div class="section-title"><div><h2>主要支出类别</h2><p id="categoryHint" class="muted">净支出金额与占比</p></div></div>
         <div id="categoryBars" class="category-bars"></div>
@@ -158,20 +157,13 @@
       </section>
     </div>
 
-    <section class="section">
-      <div class="section-title"><div><h2>最近交易</h2><p id="recentHint" class="muted">展示当前筛选结果中的最近交易</p></div></div>
-      <div class="table-wrap">
-        <table class="recent-table"><thead><tr><th>时间</th><th>平台</th><th>方向</th><th>类别</th><th>交易对方</th><th>说明</th><th class="number">金额</th></tr></thead><tbody id="recentTable"></tbody></table>
-      </div>
-      <nav id="recentPager" class="pager" aria-label="最近交易分页" hidden>
-        <button id="recentPrev" class="button ghost" type="button">上一页</button>
-        <span id="recentPageInfo" class="muted">—</span>
-        <button id="recentNext" class="button ghost" type="button">下一页</button>
-      </nav>
     </section>
-
-    <details class="section rules-section">
-      <summary><span>自定义分类规则</span><small>新增规则可立即重算历史记录，也会用于以后导入</small></summary>
+<section id="manage" data-view hidden>
+<section class="section"><h2>月度预算</h2><div class="budget-setting"><label for="monthlyBudget">每月额度（元）</label><input id="monthlyBudget" type="number" min="0" max="1000000000" step=".01"><button class="button" id="saveBudget" hidden>保存到云端</button><span id="budgetHint" role="status"></span></div></section>
+<section class="section" id="backup"><h2>账本备份</h2><input id="databaseFileInput" type="file" accept=".db,.sqlite,.sqlite3" hidden>
+<div class="row"><button class="button" id="exportDatabaseButton">导出备份</button><button class="button" id="importDatabaseButton">恢复账本</button></div></section>
+<details class="section rules-section">
+      <summary><span>自定义分类规则</span></summary>
       <form id="ruleForm" class="rule-form">
         <label>匹配字段
           <select name="field">
@@ -195,7 +187,7 @@
     </details>
 
     <details class="section">
-      <summary><span>导入历史</span><small>每次导入都会记录新增、更新和重复数量</small></summary>
+      <summary><span>导入历史</span></summary>
       <div class="table-wrap">
         <table><thead><tr><th>时间</th><th>文件</th><th>平台</th><th class="number">总数</th><th class="number">新增</th><th class="number">更新</th><th class="number">重复</th></tr></thead><tbody id="importsTable"></tbody></table>
       </div>
@@ -205,7 +197,8 @@
       <span id="storageNotice">正在确认账本存储位置…</span>
       <span id="dbPath"></span>
     </footer>
-  </main>
+  </section></main>
+  <script src="/interface.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

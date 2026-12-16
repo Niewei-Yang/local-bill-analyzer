@@ -73,3 +73,13 @@ python -m unittest tests.test_cloud -v
 ```
 
 参考：[Vercel Python Runtime](https://vercel.com/docs/functions/runtimes/python)、[Neon Vercel Integration](https://neon.com/blog/neon-vercel-native-integration)、[Vercel Function Limits](https://vercel.com/docs/functions/limitations)。
+
+## 发布同版 Surge 前端
+
+先确认 static 目录只有 index.html、app.js、interface.js、layout.css、styles.css 和 logo.svg。在项目根目录运行：
+
+```sh
+npx --yes surge@0.59.0 ./static neewii-bill.surge.sh --force https
+```
+
+仅发布 static。不要上传项目根目录、环境变量或数据文件。Vercel 生产分支更新后应同步执行上述命令。前端通过 HTTPS 向 neewii-bill.vercel.app 的 /api/ 路径发起带显式 Authorization 的请求，不在浏览器持久保存密码。API 仅允许指定的 Surge 来源跨域，原有鉴权仍生效。如更换域名或停止使用该域名，先更新或移除 api/index.py 的受信来源，再修改前端地址及 CSP。

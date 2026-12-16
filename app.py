@@ -80,6 +80,9 @@ class BillRequestHandler(BaseHTTPRequestHandler):
     def upload_limit(self):
         return 4 * 1024 * 1024 if self.cloud else MAX_UPLOAD_BYTES
 
+    def surge_request(self):
+        return False
+
     def check_access(self, require_cloud=False):
         if require_cloud:
             if not is_postgres(os.environ.get("DATABASE_URL", "")):
@@ -91,14 +94,15 @@ class BillRequestHandler(BaseHTTPRequestHandler):
         if access.configured() and not access.authorized(self.headers.get("Authorization", "")):
             body = b'{"error":"Please sign in"}'
             self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Basic realm="Private Ledger", charset="UTF-8"')
+            if not self.surge_request():
+                self.send_header("WWW-Authenticate", 'Basic realm="Private Ledger", charset="UTF-8"')
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             return False
-        if self.command in {"POST", "DELETE"} and not access.same_origin(self.headers):
+        if self.command in {"POST", "DELETE"} and not (access.same_origin(self.headers) or self.surge_request()):
             self.send_error_json("不接受跨站修改请求", 403)
             return False
         return True
@@ -197,8 +201,10 @@ class BillRequestHandler(BaseHTTPRequestHandler):
                 with connect(self.db_path) as connection:
                     categories = [row[0] for row in connection.execute("SELECT DISTINCT category FROM transactions ORDER BY category")]
                     count = connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+                    budget = connection.execute("SELECT cents FROM ledger_budget WHERE id = 1").fetchone() if is_postgres(self.db_path) else None
                 self.send_json(
                     {
+                        "budget_cents": budget[0] if budget else None,
                         "version": "1.0.0",
                         "database": self.database_label,
                         "storage": "postgres" if is_postgres(self.db_path) else "sqlite",
@@ -220,7 +226,18 @@ class BillRequestHandler(BaseHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         try:
-            if parsed.path == "/api/import":
+            if parsed.path == "/api/budget" and is_postgres(self.db_path):
+                cents = self.read_json().get("cents")
+                if type(cents) is not int or not 0 <= cents <= 100_000_000_000:
+                    raise ValueError("预算金额无效")
+                with connect(self.db_path) as connection:
+                    connection.execute(
+                        "INSERT INTO ledger_budget(id, cents) VALUES (1, ?) "
+                        "ON CONFLICT(id) DO UPDATE SET cents=excluded.cents", [cents]
+                    )
+                    connection.commit()
+                self.send_json({"budget_cents": cents})
+            elif parsed.path == "/api/import":
                 filename = unquote(self.headers.get("X-Filename", "")).strip()
                 if not filename:
                     raise ValueError("缺少 X-Filename 请求头")

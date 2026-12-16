@@ -9,6 +9,7 @@ const state = {
   selectedPeriodId: null,
   recentContext: null,
   recentPage: 1,
+  recentSort: "",
   monthlyBudget: 4500,
   growthContext: null,
   trendPage: 0,
@@ -19,10 +20,31 @@ const money = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY
 const integer = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 const $ = selector => document.querySelector(selector);
 
+const surgeOrigin = "https://neewii-bill.surge.sh";
+let sessionAuth = "";
+const onSurge = () => location.origin === surgeOrigin;
+
+async function request(path, options = {}) {
+  if (!onSurge()) return fetch(path, options);
+  if (!sessionAuth || !path.startsWith("/api/")) throw Error("请先登录");
+  const headers = new Headers(options.headers);
+  headers.set("Authorization", sessionAuth);
+  const response = await fetch("https://neewii-bill.vercel.app" + path, {
+    ...options, headers, credentials: "omit", redirect: "error", cache: "no-store",
+    signal: AbortSignal.timeout(path === "/api/meta" ? 20000 : 300000)
+  });
+  if (response.status === 401) {
+    sessionAuth = "";
+    if (!$("#signIn").open) location.reload();
+    throw Error("用户名或密码不正确");
+  }
+  return response;
+}
+
 async function api(path, options = {}) {
-  const response = await fetch(path, options);
+  const response = await request(path, options);
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || `请求失败：${response.status}`);
+  if (!response.ok) throw Error(data.error || "请求失败 " + response.status);
   return data;
 }
 
@@ -194,7 +216,7 @@ function renderDailyGrowth(detail, period, dashboard, bounds, preserveDay = fals
   const budget = periodBudget(period.period, dashboard.granularity);
   const monthly = dashboard.granularity === "month";
   $("#growthExpenseFilter").hidden = !monthly;
-  setText("#expenseFilterHint", "仅影响本月折线图，统计与交易明细保持完整。");
+  setText("#expenseFilterHint", "");
   const plottedDetail = monthly ? chartDetail : detail;
   const displayBounds = { ...bounds };
   if (monthly && period.period === dashboard.trend?.at(-1)?.period) {
@@ -338,7 +360,7 @@ function closeTrendDetail() {
   if (!state.dashboard) return;
   renderAnalysisSections(state.dashboard, null, null);
   state.recentContext = state.filterContext;
-  renderRecentPage(state.dashboard.recent, state.dashboard.summary.row_count, 1, 30);
+  refreshTransactions(state.dashboard);
 }
 
 function renderTrendDetail(detail, period, periodIndex, dashboard) {
@@ -348,13 +370,13 @@ function renderTrendDetail(detail, period, periodIndex, dashboard) {
   const unit = unitNames[dashboard.granularity] || "期";
   const bounds = selectedPeriodBounds(period.period, dashboard.granularity, dashboard);
   setText("#trendDetailTitle", selectedPeriodTitle(period.period, dashboard.granularity));
-  setText("#trendDetailMeta", `${bounds.start} 至 ${bounds.end} · ${integer.format(detail.summary.active_days)} 个消费日 · 下方分析已切换到此时段`);
+  setText("#trendDetailMeta", `${bounds.start} 至 ${bounds.end} · ${integer.format(detail.summary.active_days)} 个消费日`);
   setText("#detailNetSpend", money.format(detail.summary.net_spend));
   setText("#detailExpenseCount", `${integer.format(detail.summary.expense_count)} 笔`);
   setText("#detailRefunds", money.format(detail.summary.refunds));
   setText("#detailTransferIncome", money.format(detail.summary.wechat_income));
   renderDailyGrowth(detail, period, dashboard, bounds);
-  setText("#detailComparisonLabel", `较上一显示${unit}`);
+  setText("#detailComparisonLabel", `较上${unit}`);
   if (!previous) {
     setText("#detailComparison", "暂无对比");
   } else {
@@ -385,21 +407,20 @@ async function openTrendDetail(period, periodIndex, dashboard, group) {
   const selectionLabel = selectedPeriodTitle(period.period, dashboard.granularity);
   const context = { ...state.filterContext, ...bounds, label: selectionLabel };
   const params = contextParams(context, { granularity: "day" });
-  const recentParams = contextParams(context, { page: 1, size: 30 });
   const topParams = contextParams(context, { page: 1, size: 1, direction: "expense", sort: "amount_desc" });
   const request = ++state.detailRequest;
   state.recentRequest += 1;
   try {
-    const [detail, recent, topExpense] = await Promise.all([
+    const [detail, topExpense] = await Promise.all([
       api(`/api/dashboard?${params}`),
-      api(`/api/transactions?${recentParams}`),
       dashboard.granularity === "day" ? api(`/api/transactions?${topParams}`) : Promise.resolve(null),
     ]);
     if (request !== state.detailRequest) return;
     renderTrendDetail(detail, period, periodIndex, dashboard);
+    panel.scrollIntoView({block:"start",behavior:"smooth"});
     renderAnalysisSections(detail, { label: selectionLabel, granularity: dashboard.granularity }, topExpense?.items?.[0] || null);
     state.recentContext = context;
-    renderRecentPage(recent.items, recent.total, recent.page, recent.size);
+    refreshTransactions(detail);
     if (dashboard.granularity === "month" && $("#excludeLargeExpenses").checked) updateGrowthExpenseFilter();
   } catch (error) {
     if (request === state.detailRequest) {
@@ -422,13 +443,13 @@ function setText(selector, text) {
 function renderSummary(data) {
   const summary = data.summary;
   setText("#netSpend", money.format(summary.net_spend));
+  setText("#grossExpense", money.format(summary.gross_expense));
   setText("#income", money.format(summary.income));
-  setText("#cashGap", money.format(summary.cash_gap));
   setText("#dailyAverage", money.format(summary.daily_average));
   setText("#expenseMeta", `${integer.format(summary.expense_count)} 笔支出，${integer.format(summary.refund_count)} 笔退款`);
   setText("#medianMeta", `单笔中位数 ${money.format(summary.median_expense)}`);
   const scope = data.period.start ? `${data.period.start} 至 ${data.period.end}（${data.period.days} 天）` : "当前筛选下暂无交易";
-  setText("#periodText", scope);
+  setText("#periodText",data.period.start && data.period.end ? data.period.start.replaceAll("-",".")+" – "+data.period.end.replaceAll("-",".") : "全部日期");
 }
 
 function renderPlatforms(items) {
@@ -474,7 +495,7 @@ function renderTrend(data) {
   delete svg.dataset.axisMax;
   const granularity = data.granularity || "month";
   const sourcePeriods = data.trend || data.monthly || [];
-  const allPeriods = granularity === "month" ? monthlySchoolIncomePeriods(sourcePeriods, data.school_income_daily) : sourcePeriods;
+  const allPeriods = calendarSeries(granularity === "month" ? monthlySchoolIncomePeriods(sourcePeriods, data.school_income_daily) : sourcePeriods, granularity);
   const chartData = { ...data, trend: allPeriods };
   const pageCount = Math.max(1, Math.ceil(allPeriods.length / 7));
   state.trendPage = Math.max(0, Math.min(state.trendPage, pageCount - 1));
@@ -486,6 +507,8 @@ function renderTrend(data) {
   setText("#trendPageInfo", periods.length
     ? `${periods[0].period || periods[0].month} 至 ${periods.at(-1).period || periods.at(-1).month} · 第 ${pageCount - state.trendPage} / ${pageCount} 页`
     : "暂无数据");
+  updateChartControls(granularity,pageCount,periods);
+  if(!stacked && periods.length)return areaChart(svg,periods,start,chartData);
   const hasSchoolIncome = periods.some(period => period.school_income > 0);
   const categories = [...new Set(data.trend_categories || data.monthly_categories || [])];
   const labels = {
@@ -493,13 +516,10 @@ function renderTrend(data) {
     week: { title: "每周支出与构成", hint: "点击周次查看详细构成，每周从周一开始", aria: "每周分类支出堆叠柱状图" },
     day: { title: "每日支出与构成", hint: "点击日期查看详细构成", aria: "每日分类支出堆叠柱状图" }
   }[granularity];
-  setText("#trendTitle", labels.title);
-  setText("#trendHint", hasSchoolIncome
-    ? `${labels.hint}；紫色负柱及括号数字为校内税后收入，柱顶首行为净支出（未减校内收入）`
-    : `${labels.hint}；柱顶数字为净支出，零线下方为类别净抵扣`);
+  setText("#trendTitle", hasSchoolIncome?"净支出与校内收入":"净支出");
   svg.setAttribute("aria-label", labels.aria);
   const width = svg.parentElement.clientWidth || 920;
-  const height = 330;
+  const height = 276;
   const narrow = width < 520;
   svg.classList.toggle("trend-narrow", narrow);
   const margin = { top: granularity === "month" ? 46 : 28, right: narrow ? 12 : 18, bottom: 48, left: narrow ? 48 : 62 };
@@ -590,7 +610,7 @@ function renderTrend(data) {
     const label = svgNode("text", { x: x + barWidth / 2, y: y(positive) - (granularity === "month" ? 25 : 7), "text-anchor": "middle", class: "chart-label trend-net-label", "data-total": period.total }, Math.abs(period.total) >= 1000 ? `${(period.total / 1000).toFixed(2)}k` : period.total.toFixed(0));
     label.append(svgNode("title", {}, `净支出 ${money.format(period.total)}${hasSchoolIncome ? "（未减校内收入）" : ""}`));
     group.append(label);
-    if (granularity === "month") {
+    if (granularity === "month" && hasSchoolIncome) {
       const income = period.school_income || 0;
       const incomeLabel = svgNode("text", {
         x: x + barWidth / 2, y: y(positive) - 7, "text-anchor": "middle",
@@ -626,7 +646,8 @@ function changeTrendPage(delta) {
 function renderCategories(items) {
   const host = $("#categoryBars");
   host.replaceChildren();
-  const rows = items.slice(0, 10);
+  const rows = items;
+  if(!rows.length)host.append(make("p","暂无分类数据","muted"));
   const max = Math.max(...rows.map(item => item.amount), 1);
   rows.forEach(item => {
     const row = make("div", undefined, "category-row");
@@ -670,7 +691,7 @@ function fillTable(selector, items, fields) {
       const cell = document.createElement("td");
       const value = typeof field.value === "function" ? field.value(item) : item[field.value];
       cell.textContent = value ?? "";
-      if (field.className) cell.className = field.className;
+      if (field.className) cell.className = typeof field.className === "function" ? field.className(item) : field.className;
       if (field.title) cell.title = item[field.title] || "";
       row.append(cell);
     });
@@ -715,18 +736,49 @@ function renderTopSpend(data, selection, topExpense) {
   if (!data.top_days.length) topDays.append(make("li", "该时段没有净支出", "muted"));
 }
 
-const directions = { expense: "支出", income: "收入", neutral: "不计收支" };
+function amountType(item) {
+  return item.is_refund || item.direction === "income" ? "credit" : item.direction === "expense" ? "debit" : "neutral";
+}
+
+function signedAmount(item) {
+  const prefix = { credit: "+", debit: "−", neutral: "" }[amountType(item)];
+  return prefix + money.format(item.amount);
+}
+
+function transactionWeekday(timestamp) {
+  const day = new Date(timestamp.slice(0, 10) + "T00:00:00Z").getUTCDay();
+  return Number.isNaN(day) ? "—" : "周" + "日一二三四五六"[day];
+}
+
+function refreshTransactions(data) {
+  latestRows(data.recent);
+  if (state.recentSort) return loadRecentPage(1);
+  renderRecentPage(data.recent, data.summary.row_count, 1, 30);
+}
+
+function updateSortHeaders() {
+  for (const button of document.querySelectorAll(".recent-table [data-sort]")) {
+    const field = button.dataset.sort;
+    const asc = state.recentSort === field + "_asc";
+    const desc = state.recentSort === field + "_desc";
+    const header = button.closest("th");
+    if (asc || desc) header.setAttribute("aria-sort", asc ? "ascending" : "descending");
+    else header.removeAttribute("aria-sort");
+    button.title = desc ? "取消排序，恢复最新交易在前" : asc ? "降序排列" : "升序排列";
+  }
+}
 
 function renderRecentPage(items, total, page, size) {
+  updateSortHeaders();
   fillTable("#recentTable", items, [
-    { value: "transaction_time" }, { value: "platform" }, { value: item => directions[item.direction] || item.direction },
-    { value: "category" }, { value: "counterparty" }, { value: "description" },
-    { value: item => money.format(item.amount), className: "number" }
+    { value: "transaction_time" }, { value: signedAmount, className: item => "number " + amountType(item) },
+    { value: item => transactionWeekday(item.transaction_time), className: "weekday" },
+    { value: "platform" },
+    { value: "category" }, { value: "counterparty" }, { value: "description" }
   ]);
   const pages = Math.max(1, Math.ceil(total / size));
   state.recentPage = page;
-  const scope = state.recentContext?.label ? `${state.recentContext.label} · ` : "";
-  setText("#recentHint", `${scope}第 ${page}/${pages} 页，共 ${integer.format(total)} 笔`);
+  setText("#recentHint", `共 ${integer.format(total)} 笔`);
   $("#recentPager").hidden = total <= size;
   $("#recentPrev").disabled = page <= 1;
   $("#recentNext").disabled = page >= pages;
@@ -735,7 +787,7 @@ function renderRecentPage(items, total, page, size) {
 
 async function loadRecentPage(page) {
   const context = state.recentContext || currentFilterContext();
-  const params = contextParams(context, { page, size: 30 });
+  const params = contextParams(context, { page, size: 30, sort: state.recentSort.replace("amount_", "signed_") });
   const request = ++state.recentRequest;
   try {
     const result = await api(`/api/transactions?${params}`);
@@ -748,9 +800,14 @@ async function loadRecentPage(page) {
 
 function renderAnalysisSections(data, selection, topExpense) {
   const scope = selection ? ` · ${selection.label}` : "";
-  setText("#categoryHint", `净支出金额与占比${scope}`);
-  setText("#heatmapHint", `支出原额，颜色越深金额越高${scope}`);
-  setText("#merchantHint", `按支出交易原额${scope}`);
+  setText("#categoryHint", "");
+  setText("#heatmapHint", "支出原额");
+  setText("#merchantHint", "支出原额");
+  renderPlatforms(data.platforms);
+  distribution(data.categories);
+  $("#selectionLabel").textContent=selection?.label||"";
+  $("#scope").hidden=!selection;
+  $("#resetScope").textContent=selection?selection.label+"  ×":"";
   renderCategories(data.categories);
   renderHeatmap(data.heatmap);
   renderMerchants(data.merchants);
@@ -763,15 +820,16 @@ function renderDashboard(data, context) {
   state.recentRequest += 1;
   $("#trendDetail").hidden = true;
   clearSelectedPeriod();
+  $("#empty").hidden=!!(data.summary.row_count||context.start||context.end||context.platform);
   state.dashboard = data;
   state.filterContext = context;
   state.recentContext = context;
   renderSummary(data);
-  renderPlatforms(data.platforms);
+  fitAmounts();
   state.trendPage = 0;
   renderTrend(data);
   renderAnalysisSections(data, null, null);
-  renderRecentPage(data.recent, data.summary.row_count, 1, 30);
+  refreshTransactions(data);
 }
 
 async function loadDashboard() {
@@ -792,8 +850,26 @@ async function loadDashboard() {
 
 async function loadMeta() {
   const meta = await api("/api/meta");
+  const cloud = meta.storage === "postgres";
+  if (onSurge() && !cloud) throw Error("未连接到云端账本");
+  state.cloud = cloud;
+  setText("#mode", cloud ? "云端账本" : "本地账本");
+  $("#saveBudget").hidden = !cloud;
+  if (cloud) {
+    state.monthlyBudget = (meta.budget_cents ?? 450000) / 100;
+    $("#monthlyBudget").value = state.monthlyBudget;
+    if (meta.budget_cents == null && !onSurge()) {
+      try {
+        const old = localStorage.getItem("billAnalyzer.monthlyBudget");
+        if (old && Number(old) !== 4500 && Number.isFinite(Number(old))) {
+          $("#monthlyBudget").value = old;
+          setText("#budgetHint", "已填入原浏览器额度，保存后两端共用。");
+        }
+      } catch {}
+    }
+  }
   setText("#dbPath", meta.storage === "postgres" ? "" : `账本位置：${meta.database}`);
-  setText("#storageNotice", meta.storage === "postgres" ? "账本保存在云端，登录后可跨设备查看。" : "账本保存在运行服务的设备上。");
+  setText("#storageNotice", meta.storage === "postgres" ? "账本保存在云端，登录后可跨设备查看。" : "账本保存在本地服务中。");
 }
 
 async function loadRules() {
@@ -859,7 +935,7 @@ async function exportDatabase() {
   const button = $("#exportDatabaseButton");
   button.disabled = true;
   try {
-    const response = await fetch("/api/database/export");
+    const response = await request("/api/database/export");
     if (!response.ok) {
       const error = await response.json();
       throw new Error(error.error || `导出失败：${response.status}`);
@@ -891,7 +967,7 @@ async function importDatabase(file) {
   button.disabled = true;
   try {
     notice(`正在校验并恢复 ${file.name}…`);
-    const response = await fetch("/api/database/import", {
+    const response = await request("/api/database/import", {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
       body: file
@@ -940,6 +1016,10 @@ $("#monthlyBudget").addEventListener("input", event => {
     setText("#budgetHint", "请输入 0～10亿元之间的金额，最多两位小数；当前额度保持不变。");
     return;
   }
+  if (state.cloud) {
+    setText("#budgetHint", "尚未保存");
+    return;
+  }
   state.monthlyBudget = Math.round(input.valueAsNumber * 100) / 100;
   try {
     localStorage.setItem("billAnalyzer.monthlyBudget", String(state.monthlyBudget));
@@ -953,17 +1033,30 @@ $("#monthlyBudget").addEventListener("input", event => {
   }
 });
 $("#closeTrendDetail").addEventListener("click", closeTrendDetail);
+for (const button of document.querySelectorAll(".recent-table [data-sort]")) {
+  button.addEventListener("click", () => {
+    const field = button.dataset.sort;
+    state.recentSort = state.recentSort === field + "_asc" ? field + "_desc"
+      : state.recentSort === field + "_desc" ? "" : field + "_asc";
+    loadRecentPage(1);
+  });
+}
 $("#recentPrev").addEventListener("click", () => loadRecentPage(state.recentPage - 1));
 $("#recentNext").addEventListener("click", () => loadRecentPage(state.recentPage + 1));
 $("#fileInput").addEventListener("change", event => uploadFiles([...event.target.files]));
-$("#applyFilters").addEventListener("click", loadDashboard);
+$("#applyFilters").onclick=()=>{
+  const {start,end}=currentFilterContext();
+  if(start&&end&&start>end)return notice("开始日期不能晚于结束日期",true);
+  $("#dates").open=false;loadDashboard();
+};
 $("#granularity").addEventListener("change", loadDashboard);
 $("#excludeLargeExpenses").addEventListener("change", updateGrowthExpenseFilter);
 $("#clearFilters").addEventListener("click", () => {
+  $("#dates").open=false;
   $("#startDate").value = "";
   $("#endDate").value = "";
   $("#platformFilter").value = "";
-  $("#granularity").value = "month";
+
   loadDashboard();
 });
 
@@ -979,13 +1072,69 @@ $("#ruleForm").addEventListener("submit", async event => {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
     });
     notice(`规则已新增，${result.reclassified} 笔历史交易重新分类。`);
-    event.currentTarget.reset();
-    event.currentTarget.elements.priority.value = 100;
-    event.currentTarget.elements.apply_existing.checked = true;
+    $("#ruleForm").reset();
+    $("#ruleForm").elements.priority.value = 100;
+    $("#ruleForm").elements.apply_existing.checked = true;
     await Promise.all([loadRules(), loadDashboard(), loadMeta()]);
   } catch (error) {
     notice(error.message, true);
   }
 });
 
-Promise.all([loadDashboard(), loadMeta(), loadRules(), loadImports()]).catch(error => notice(error.message, true));
+$("#saveBudget").onclick = async event => {
+  const button = event.currentTarget;
+  const input = $("#monthlyBudget");
+  if (!input.value || !input.reportValidity()) return;
+  button.disabled = input.disabled = true;
+  try {
+    const saved = await api("/api/budget", { method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ cents: Math.round(input.valueAsNumber * 100) }) });
+    state.monthlyBudget = saved.budget_cents / 100;
+    setText("#budgetHint", "已保存到云端");
+    if (state.growthContext && !$("#trendDetail").hidden) {
+      const {detail, period, dashboard, bounds, chartDetail} = state.growthContext;
+      renderDailyGrowth(detail, period, dashboard, bounds, true, chartDetail);
+    }
+  } catch (error) { setText("#budgetHint", error.message); }
+  finally { button.disabled = input.disabled = false; }
+};
+
+async function startLedger() {
+  await loadMeta();
+  setText("#hint", $("#storageNotice").textContent);
+  await Promise.all([loadDashboard(),loadRules(),loadImports()]);
+}
+
+setupInterface();
+if (onSurge()) {
+  const dialog = $("#signIn");
+  dialog.addEventListener("cancel", event => event.preventDefault());
+  dialog.showModal();
+  $("#logout").hidden = false;
+  $("#logout").onclick = () => { sessionAuth = ""; location.reload(); };
+  $("#loginForm").onsubmit = async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector("button");
+    button.disabled = true;
+    button.textContent = "正在连接…";
+    setText("#loginError", "");
+    const bytes = new TextEncoder().encode(form.elements.username.value + ":" + form.elements.password.value);
+    sessionAuth = "Basic " + btoa(Array.from(bytes, c => String.fromCharCode(c)).join(""));
+    form.elements.password.value = "";
+    try {
+      await startLedger();
+      dialog.close();
+      fitAmounts();
+    } catch (error) {
+      sessionAuth = "";
+      setText("#loginError", error instanceof TypeError || error.name === "TimeoutError"
+        ? "无法连接云端账本，请检查网络后重试。" : error.message);
+    } finally {
+      button.disabled = false;
+      button.textContent = "登录";
+    }
+  };
+} else {
+  startLedger().catch(error => notice(error.message, true));
+}

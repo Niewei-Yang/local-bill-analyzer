@@ -245,7 +245,15 @@ def transactions(db_path: Path | str, params: dict[str, str]) -> dict:
     page = max(1, int(params.get("page", "1")))
     size = min(200, max(1, int(params.get("size", "50"))))
     offset = (page - 1) * size
-    order_by = "amount_cents DESC, transaction_time DESC, id DESC" if params.get("sort") == "amount_desc" else "transaction_time DESC, id DESC"
+    signed = "CASE WHEN direction = 'expense' AND is_refund = 0 THEN -amount_cents ELSE amount_cents END"
+    recent = "transaction_time DESC, id DESC"
+    order_by = {
+        "time_asc": "transaction_time ASC, id ASC",
+        "time_desc": recent,
+        "signed_asc": f"{signed} ASC, {recent}",
+        "signed_desc": f"{signed} DESC, {recent}",
+        "amount_desc": f"amount_cents DESC, {recent}",
+    }.get(params.get("sort"), recent)
     with connect(db_path) as connection:
         total = connection.execute(f"SELECT COUNT(*) FROM transactions {where}", values).fetchone()[0]
         rows = connection.execute(

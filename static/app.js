@@ -162,7 +162,7 @@ async function openGrowthDay(point, dot, context) {
       page += 1;
       if (!result.items.length) break;
     } while (items.length < total);
-    const isWechatIncome = item => item.platform === "微信" && item.direction === "income" && !item.is_refund && ["转账", "二维码收款"].includes(item.category_raw);
+    const isWechatIncome = item => item.platform === "微信" && item.direction === "income" && !item.is_refund && ["转账", "二维码收款", "群收款"].includes(item.category_raw);
     const rows = items.filter(item => item.direction === "expense" || item.is_refund || isWechatIncome(item));
     const expenses = rows.filter(item => item.direction === "expense");
     const refunds = rows.filter(item => item.is_refund);
@@ -173,7 +173,7 @@ async function openGrowthDay(point, dot, context) {
       : "当天没有支出、退款或微信收款，累计净支出保持不变。");
     fillTable("#growthDayTable", rows, [
       { value: item => item.transaction_time.slice(11) }, { value: "platform" },
-      { value: item => item.is_refund ? "退款" : isWechatIncome(item) ? (item.category_raw === "二维码收款" ? "微信二维码收款" : "微信转账收入") : "支出" },
+      { value: item => item.is_refund ? "退款" : isWechatIncome(item) ? (item.category_raw === "转账" ? "微信转账收入" : `微信${item.category_raw}`) : "支出" },
       { value: "counterparty" }, { value: "description" }, { value: "category" },
       { value: item => `${item.is_refund || isWechatIncome(item) ? "−" : ""}${money.format(item.amount)}`, className: "number" },
     ]);

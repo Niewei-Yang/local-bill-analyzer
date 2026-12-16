@@ -63,6 +63,7 @@ def dashboard(db_path: Path | str, params: dict[str, str]) -> dict:
               SUM(CASE WHEN is_refund = 1 THEN amount_cents ELSE 0 END) AS refunds,
               SUM(CASE WHEN platform = '微信' AND direction = 'income' AND is_refund = 0 AND category_raw = '转账' THEN amount_cents ELSE 0 END) AS transfer_income,
               SUM(CASE WHEN platform = '微信' AND direction = 'income' AND is_refund = 0 AND category_raw = '二维码收款' THEN amount_cents ELSE 0 END) AS qr_income,
+              SUM(CASE WHEN platform = '微信' AND direction = 'income' AND is_refund = 0 AND category_raw = '群收款' THEN amount_cents ELSE 0 END) AS group_income,
               SUM(CASE WHEN direction = 'income' AND is_refund = 0 THEN amount_cents ELSE 0 END) AS income,
               SUM(CASE WHEN direction = 'expense' THEN 1 ELSE 0 END) AS expense_count,
               SUM(CASE WHEN is_refund = 1 THEN 1 ELSE 0 END) AS refund_count,
@@ -78,7 +79,8 @@ def dashboard(db_path: Path | str, params: dict[str, str]) -> dict:
         refunds = summary_row["refunds"] or 0
         transfer_income = summary_row["transfer_income"] or 0
         qr_income = summary_row["qr_income"] or 0
-        wechat_income = transfer_income + qr_income
+        group_income = summary_row["group_income"] or 0
+        wechat_income = transfer_income + qr_income + group_income
         net = gross - refunds - wechat_income
         income = summary_row["income"] or 0
         school_income_daily = connection.execute(
@@ -103,7 +105,7 @@ def dashboard(db_path: Path | str, params: dict[str, str]) -> dict:
 
         signed = (
             "CASE WHEN direction = 'expense' THEN amount_cents "
-            "WHEN is_refund = 1 OR (platform = '微信' AND direction = 'income' AND category_raw IN ('转账', '二维码收款')) "
+            "WHEN is_refund = 1 OR (platform = '微信' AND direction = 'income' AND category_raw IN ('转账', '二维码收款', '群收款')) "
             "THEN -amount_cents ELSE 0 END"
         )
         platforms = connection.execute(
@@ -191,6 +193,7 @@ def dashboard(db_path: Path | str, params: dict[str, str]) -> dict:
             "refunds": _money(refunds),
             "transfer_income": _money(transfer_income),
             "qr_income": _money(qr_income),
+            "group_income": _money(group_income),
             "wechat_income": _money(wechat_income),
             "net_spend": _money(net),
             "income": _money(income),

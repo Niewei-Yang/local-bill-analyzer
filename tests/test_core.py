@@ -125,6 +125,24 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(dashboard(self.db, {"start": "2026-01-03"})["school_income_daily"], expected[1:])
         self.assertEqual(dashboard(self.db, {"platform": "校内收入"})["school_income_daily"], expected)
 
+    def test_wechat_group_receipts_offset_net_spend_once(self):
+        records = [
+            Transaction("微信", "2026-01-01 10:00:00", "expense", 10000, category_raw="群收款"),
+            Transaction("微信", "2026-01-01 11:00:00", "income", 3000, category_raw="群收款"),
+            Transaction("微信", "2026-01-01 12:00:00", "income", 500, category_raw="群收款", is_refund=1),
+            Transaction("微信", "2026-01-01 13:00:00", "neutral", 200, category_raw="群收款"),
+            Transaction("支付宝", "2026-01-01 14:00:00", "income", 100, category_raw="群收款"),
+        ]
+        import_transactions(self.db, "group.csv", "测试", b"group-income", records)
+        for granularity in ("day", "week", "month"):
+            with self.subTest(granularity=granularity):
+                result = dashboard(self.db, {"granularity": granularity})
+                self.assertEqual(result["summary"]["group_income"], 30)
+                self.assertEqual(result["summary"]["wechat_income"], 30)
+                self.assertEqual(result["summary"]["net_spend"], 65)
+                for section, key in (("trend", "total"), ("monthly", "total"), ("categories", "amount"), ("platforms", "amount")):
+                    self.assertEqual(sum(item[key] for item in result[section]), 65)
+
     def test_wechat_qr_income_offsets_net_spend_once(self):
         records = [
             Transaction("微信", "2026-01-28 12:00:00", "expense", 311380),

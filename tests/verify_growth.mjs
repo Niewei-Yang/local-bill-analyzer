@@ -44,7 +44,7 @@ try {
         const day = (await page.locator('#growthDayTitle').textContent()).slice(0, 10);
         const response = await page.request.get(`http://127.0.0.1:8765/api/transactions?start=${day}&end=${day}&size=200`);
         const daily = await response.json();
-        assert.equal(await page.locator('#growthDayTable tr').count(), daily.items.filter(item => item.direction === 'expense' || item.is_refund || (item.platform === '微信' && item.direction === 'income' && ['转账', '二维码收款'].includes(item.category_raw))).length);
+        assert.equal(await page.locator('#growthDayTable tr').count(), daily.items.filter(item => item.direction === 'expense' || item.is_refund || (item.platform === '微信' && item.direction === 'income' && ['转账', '二维码收款', '群收款'].includes(item.category_raw))).length);
         assert.ok(!(await page.locator('#growthDaySummary').textContent()).includes('读取失败'));
         const oldRows = await page.locator('#growthDayTable').textContent();
         const oldPlan = await page.locator('.growth-plan').getAttribute('d');

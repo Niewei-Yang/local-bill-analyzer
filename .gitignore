@@ -31,3 +31,7 @@ Thumbs.db
 .vercel
 .env*
 !.env.example
+
+# Local deployment metadata and credentials
+.surge/
+*.enc

@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="汇总微信、支付宝与校内收入账单，查看收支趋势、消费分类和每日明细。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.neon.tech; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="robots" content="noindex,nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://neewii-bill.vercel.app; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>个人账单分析</title>
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
   <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/layout.css"></head>
-<body>
+<body class="locked">
 <header class="site"><div class="wrap header">
   <a href="#home" class="brand"><img src="/logo.svg" width="34" height="34" alt="">我的账本</a>
   <nav class="tabs" aria-label="主导航"><a href="#home">总览</a><a href="#records">交易明细</a><a href="#analysis">消费分析</a><a href="#manage">账本管理</a></nav>
   <div class="actions"><details id="book"><summary><i data-icon="book"></i><span id="mode"></span><i data-icon="down"></i></summary>
-  <div class="popover"><button id="logout" class="button" hidden>退出登录</button><p id="hint"></p></div></details>
+  <div class="popover"><button class="button" id="changePass">修改密码</button><button class="button" id="logout">退出登录</button></div></details>
   <input id="fileInput" type="file" accept=".xlsx,.csv,.xls" multiple hidden>
   <button class="button primary" id="uploadButton"><i data-icon="upload"></i>导入账单</button></div>
 </div></header>
@@ -34,16 +34,22 @@
       <i data-icon="down"></i></label></div></div>
 <div id="notice" class="notice" role="status" hidden></div>
 <div id="scope" hidden><button class="button" id="resetScope"></button></div>
-<dialog id="signIn" aria-labelledby="loginTitle">
-  <form id="loginForm" method="dialog">
-    <img src="/logo.svg" width="44" height="44" alt="">
-    <h2 id="loginTitle">登录云端账本</h2>
-    <label>用户名<input name="username" autocomplete="username" required></label>
-    <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
-    <button class="button primary" type="submit">登录</button>
-    <span class="error" id="loginError" role="alert"></span>
-  </form>
-</dialog>
+<dialog id="signIn" aria-labelledby="loginTitle"><form id="loginForm" method="dialog">
+<img src="/logo.svg" alt="" width="48" height="48">
+<h2 id="loginTitle">我的账本</h2>
+<label>用户名<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+<label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+<button class="button primary" type="submit">打开账本</button>
+<span id="loginError" role="alert" class="error"></span>
+</form></dialog>
+<dialog id="passwordDialog" aria-labelledby="passwordTitle"><form id="passwordForm" method="dialog">
+<h2 id="passwordTitle">修改访问密码</h2>
+<label>当前密码<input type="password" name="current" autocomplete="current-password" required></label>
+<label>新密码<input type="password" name="next" minlength="12" maxlength="128" autocomplete="new-password" required placeholder="至少 12 位"></label>
+<label>再次输入新密码<input type="password" name="repeat" autocomplete="new-password" required></label>
+<div class="row"><button class="button" id="cancelPass" type="button">取消</button><button class="button primary" type="submit">保存并重新登录</button></div>
+<span class="error" role="alert" id="passwordError"></span>
+</form></dialog>
 <dialog id="formula"><form method="dialog"><button aria-label="关闭">×</button></form><h2>计算口径</h2>
 <p>净支出 = 总支出 − 退款 − 微信收款。微信收款包括转账、二维码收款和群收款。</p>
 <p>总支出为所有支出交易的原始金额，尚未扣除退款和微信收款。</p>
@@ -161,7 +167,7 @@
 <section id="manage" data-view hidden>
 <section class="section"><h2>月度预算</h2><div class="budget-setting"><label for="monthlyBudget">每月额度（元）</label><input id="monthlyBudget" type="number" min="0" max="1000000000" step=".01"><button class="button" id="saveBudget" hidden>保存到云端</button><span id="budgetHint" role="status"></span></div></section>
 <section class="section" id="backup"><h2>账本备份</h2><input id="databaseFileInput" type="file" accept=".db,.sqlite,.sqlite3" hidden>
-<div class="row"><button class="button" id="exportDatabaseButton">导出备份</button><button class="button" id="importDatabaseButton">恢复账本</button></div></section>
+<div class="row"><button class="button" id="exportDatabaseButton">导出备份</button><button class="button" id="importDatabaseButton">恢复账本</button><button class="button" id="previous" hidden>导出恢复前的备份</button></div></section>
 <details class="section rules-section">
       <summary><span>自定义分类规则</span></summary>
       <form id="ruleForm" class="rule-form">
@@ -198,6 +204,15 @@
       <span id="dbPath"></span>
     </footer>
   </section></main>
+  <script src="/vendor/sql-wasm.js"></script>
+  <script src="/vendor/xlsx.full.min.js"></script>
+  <script src="/vendor/papaparse.min.js"></script>
+  <script src="/definitions.js"></script>
+  <script src="/analytics.js"></script>
+  <script src="/import.js"></script>
+  <script src="/vendor/neon.js"></script>
+  <script src="/cloud.js"></script>
+  <script src="/local.js"></script>
   <script src="/interface.js"></script>
   <script src="/app.js"></script>
 </body>

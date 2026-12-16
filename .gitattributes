@@ -1,2 +1,3 @@
 *.cmd text eol=crlf
 *.bat text eol=crlf
+static/vendor/* -text -whitespace

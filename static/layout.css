@@ -192,8 +192,12 @@ h1{font-size:23px}h2{font-size:17px}.brand{font-size:17px;gap:5px}.brand img{wid
  #recentTable .credit{color:var(--credit)}
  #recentTable .debit{color:#ff8997}
 }
-#signIn::backdrop{background:var(--bg)}
-#loginForm{float:none;display:grid;gap:18px;padding:8px;font-size:15px;line-height:1.5}
-#loginForm label{display:grid;gap:5px}
-#loginForm input{width:100%;min-width:0}
-#loginForm .error:empty{display:none}
+body.locked .site,body.locked main>:not(#signIn){display:none!important}
+#signIn::backdrop{background:radial-gradient(ellipse at 50% 0%,var(--soft),var(--bg) 70%)}
+#loginForm,#passwordForm{float:none;display:grid;gap:18px;font:inherit;padding:8px}
+#loginForm label,#passwordForm label{display:grid;gap:6px}
+#loginForm input,#passwordForm input{min-width:0;width:100%;height:44px}
+#loginForm button{height:44px}
+#loginForm img,#loginTitle{justify-self:center}
+#loginTitle{font-size:23px}
+#loginForm .error:empty,#passwordForm .error:empty{display:none}

@@ -20,32 +20,8 @@ const money = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY
 const integer = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 const $ = selector => document.querySelector(selector);
 
-const surgeOrigin = "https://neewii-bill.surge.sh";
-let sessionAuth = "";
-const onSurge = () => location.origin === surgeOrigin;
-
-async function request(path, options = {}) {
-  if (!onSurge()) return fetch(path, options);
-  if (!sessionAuth || !path.startsWith("/api/")) throw Error("请先登录");
-  const headers = new Headers(options.headers);
-  headers.set("Authorization", sessionAuth);
-  const response = await fetch("https://neewii-bill.vercel.app" + path, {
-    ...options, headers, credentials: "omit", redirect: "error", cache: "no-store",
-    signal: AbortSignal.timeout(path === "/api/meta" ? 20000 : 300000)
-  });
-  if (response.status === 401) {
-    sessionAuth = "";
-    if (!$("#signIn").open) location.reload();
-    throw Error("用户名或密码不正确");
-  }
-  return response;
-}
-
 async function api(path, options = {}) {
-  const response = await request(path, options);
-  const data = await response.json();
-  if (!response.ok) throw Error(data.error || "请求失败 " + response.status);
-  return data;
+  return localRequest(path,options);
 }
 
 function notice(message, error = false) {
@@ -407,7 +383,7 @@ async function openTrendDetail(period, periodIndex, dashboard, group) {
   const selectionLabel = selectedPeriodTitle(period.period, dashboard.granularity);
   const context = { ...state.filterContext, ...bounds, label: selectionLabel };
   const params = contextParams(context, { granularity: "day" });
-  const topParams = contextParams(context, { page: 1, size: 1, direction: "expense", sort: "amount_desc" });
+  const topParams = contextParams(context, { page: 1, size: 1, direction: "expense", sort: "gross_desc" });
   const request = ++state.detailRequest;
   state.recentRequest += 1;
   try {
@@ -787,7 +763,7 @@ function renderRecentPage(items, total, page, size) {
 
 async function loadRecentPage(page) {
   const context = state.recentContext || currentFilterContext();
-  const params = contextParams(context, { page, size: 30, sort: state.recentSort.replace("amount_", "signed_") });
+  const params = contextParams(context, { page, size: 30, sort: state.recentSort });
   const request = ++state.recentRequest;
   try {
     const result = await api(`/api/transactions?${params}`);
@@ -850,26 +826,10 @@ async function loadDashboard() {
 
 async function loadMeta() {
   const meta = await api("/api/meta");
-  const cloud = meta.storage === "postgres";
-  if (onSurge() && !cloud) throw Error("未连接到云端账本");
-  state.cloud = cloud;
-  setText("#mode", cloud ? "云端账本" : "本地账本");
-  $("#saveBudget").hidden = !cloud;
-  if (cloud) {
-    state.monthlyBudget = (meta.budget_cents ?? 450000) / 100;
-    $("#monthlyBudget").value = state.monthlyBudget;
-    if (meta.budget_cents == null && !onSurge()) {
-      try {
-        const old = localStorage.getItem("billAnalyzer.monthlyBudget");
-        if (old && Number(old) !== 4500 && Number.isFinite(Number(old))) {
-          $("#monthlyBudget").value = old;
-          setText("#budgetHint", "已填入原浏览器额度，保存后两端共用。");
-        }
-      } catch {}
-    }
-  }
-  setText("#dbPath", meta.storage === "postgres" ? "" : `账本位置：${meta.database}`);
-  setText("#storageNotice", meta.storage === "postgres" ? "账本保存在云端，登录后可跨设备查看。" : "账本保存在本地服务中。");
+  state.monthlyBudget=meta.budget;
+  $("#monthlyBudget").value=meta.budget;
+  setText("#dbPath","");
+  setText("#storageNotice","Neon 云端同步");
 }
 
 async function loadRules() {
@@ -935,7 +895,7 @@ async function exportDatabase() {
   const button = $("#exportDatabaseButton");
   button.disabled = true;
   try {
-    const response = await request("/api/database/export");
+    const response = await localRequest("/api/database/export");
     if (!response.ok) {
       const error = await response.json();
       throw new Error(error.error || `导出失败：${response.status}`);
@@ -967,14 +927,15 @@ async function importDatabase(file) {
   button.disabled = true;
   try {
     notice(`正在校验并恢复 ${file.name}…`);
-    const response = await request("/api/database/import", {
+    const response = await localRequest("/api/database/import", {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
       body: file
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || `导入失败：${response.status}`);
-    const backup = result.backup ? `原账本已备份为 ${result.backup}` : "原账本为空，无需备份";
+    const backup = "已保留恢复前的账本，可在账本管理中导出";
+    $("#previous").hidden=false;
     notice(`账本已恢复：${integer.format(result.transactions)} 笔交易、${integer.format(result.rules)} 条分类规则、${integer.format(result.imports)} 条导入记录。${backup}。`);
     await Promise.all([loadDashboard(), loadMeta(), loadRules(), loadImports()]);
   } catch (error) {
@@ -985,7 +946,7 @@ async function importDatabase(file) {
   }
 }
 
-$("#uploadButton").addEventListener("click", () => $("#fileInput").click());
+$("#uploadButton").addEventListener("click",()=>$("#fileInput").click());
 $("#trendPrev").addEventListener("click", () => changeTrendPage(1));
 $("#trendNext").addEventListener("click", () => changeTrendPage(-1));
 let trendWidth = 0;
@@ -1002,36 +963,7 @@ $("#databaseFileInput").addEventListener("change", event => {
   event.target.value = "";
   importDatabase(file);
 });
-try {
-  const saved = localStorage.getItem("billAnalyzer.monthlyBudget");
-  const value = Number(saved);
-  if (saved !== null && saved.trim() && Number.isFinite(value) && value >= 0 && value <= 1000000000) {
-    state.monthlyBudget = Math.round(value * 100) / 100;
-  }
-} catch { /* The setting remains available when browser storage is disabled. */ }
-$("#monthlyBudget").value = state.monthlyBudget;
-$("#monthlyBudget").addEventListener("input", event => {
-  const input = event.target;
-  if (!input.value.trim() || !input.validity.valid || !Number.isFinite(input.valueAsNumber)) {
-    setText("#budgetHint", "请输入 0～10亿元之间的金额，最多两位小数；当前额度保持不变。");
-    return;
-  }
-  if (state.cloud) {
-    setText("#budgetHint", "尚未保存");
-    return;
-  }
-  state.monthlyBudget = Math.round(input.valueAsNumber * 100) / 100;
-  try {
-    localStorage.setItem("billAnalyzer.monthlyBudget", String(state.monthlyBudget));
-    setText("#budgetHint", "已保存，月额度及折算后的周额度已更新。");
-  } catch {
-    setText("#budgetHint", "额度已更新；当前浏览器无法保存，刷新后将恢复默认值。");
-  }
-  if (state.growthContext && !$("#trendDetail").hidden && !$("#dailyGrowthPanel").hidden) {
-    const { detail, chartDetail, period, dashboard, bounds } = state.growthContext;
-    renderDailyGrowth(detail, period, dashboard, bounds, true, chartDetail);
-  }
-});
+$("#monthlyBudget").addEventListener("input",()=>setText("#budgetHint","尚未保存"));
 $("#closeTrendDetail").addEventListener("click", closeTrendDetail);
 for (const button of document.querySelectorAll(".recent-table [data-sort]")) {
   button.addEventListener("click", () => {
@@ -1081,60 +1013,38 @@ $("#ruleForm").addEventListener("submit", async event => {
   }
 });
 
-$("#saveBudget").onclick = async event => {
-  const button = event.currentTarget;
-  const input = $("#monthlyBudget");
-  if (!input.value || !input.reportValidity()) return;
-  button.disabled = input.disabled = true;
-  try {
-    const saved = await api("/api/budget", { method: "POST", headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({ cents: Math.round(input.valueAsNumber * 100) }) });
-    state.monthlyBudget = saved.budget_cents / 100;
-    setText("#budgetHint", "已保存到云端");
-    if (state.growthContext && !$("#trendDetail").hidden) {
-      const {detail, period, dashboard, bounds, chartDetail} = state.growthContext;
-      renderDailyGrowth(detail, period, dashboard, bounds, true, chartDetail);
+Promise.all([loadDashboard(), loadMeta(), loadRules(), loadImports()]).catch(error => notice(error.message, true));
+
+setupPassword();
+$("#mode").textContent="云端账本";
+$("#saveBudget").hidden=false;
+$("#saveBudget").onclick=async()=>{
+  const input=$("#monthlyBudget");
+  if(!input.value||!input.reportValidity())return;
+  const cents=Math.round(input.valueAsNumber*100);
+  try{
+    const ctx=await ready;
+    await writeBook(async()=>{
+      await saveCloud(ctx,{budget_cents:cents});
+      ctx.budget=state.monthlyBudget=cents/100;
+    });
+    setText("#budgetHint","已保存到 Neon");
+    if(state.growthContext&&!$("#trendDetail").hidden){
+      const {detail,period,dashboard,bounds,chartDetail}=state.growthContext;
+      renderDailyGrowth(detail,period,dashboard,bounds,true,chartDetail);
     }
-  } catch (error) { setText("#budgetHint", error.message); }
-  finally { button.disabled = input.disabled = false; }
+  }catch(error){setText("#budgetHint",error.message);}
+};
+ready.then(async ctx=>{
+  const {data}=await bookTable().select("revision").not("previous","is",null);
+  $("#previous").hidden=!data?.length;
+});
+$("#previous").onclick=async()=>{
+  try{
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob([await downloadPrevious(await ready)]));
+    a.download="before-restore.db";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+  }catch(e){notice(e.message,true);}
 };
 
-async function startLedger() {
-  await loadMeta();
-  setText("#hint", $("#storageNotice").textContent);
-  await Promise.all([loadDashboard(),loadRules(),loadImports()]);
-}
-
 setupInterface();
-if (onSurge()) {
-  const dialog = $("#signIn");
-  dialog.addEventListener("cancel", event => event.preventDefault());
-  dialog.showModal();
-  $("#logout").hidden = false;
-  $("#logout").onclick = () => { sessionAuth = ""; location.reload(); };
-  $("#loginForm").onsubmit = async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const button = form.querySelector("button");
-    button.disabled = true;
-    button.textContent = "正在连接…";
-    setText("#loginError", "");
-    const bytes = new TextEncoder().encode(form.elements.username.value + ":" + form.elements.password.value);
-    sessionAuth = "Basic " + btoa(Array.from(bytes, c => String.fromCharCode(c)).join(""));
-    form.elements.password.value = "";
-    try {
-      await startLedger();
-      dialog.close();
-      fitAmounts();
-    } catch (error) {
-      sessionAuth = "";
-      setText("#loginError", error instanceof TypeError || error.name === "TimeoutError"
-        ? "无法连接云端账本，请检查网络后重试。" : error.message);
-    } finally {
-      button.disabled = false;
-      button.textContent = "登录";
-    }
-  };
-} else {
-  startLedger().catch(error => notice(error.message, true));
-}

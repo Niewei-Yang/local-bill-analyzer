@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from tests import test_core
-from api.index import handler
+from neon.legacy_handler import handler
 from bill_analyzer import access
 from bill_analyzer.analytics import dashboard
 from bill_analyzer.db import add_rule, connect, import_transactions, init_db, restore_database, validate_database

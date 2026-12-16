@@ -1,0 +1,31 @@
+{
+  "name": "local-bill-analyzer",
+  "version": "1.0.0",
+  "description": "Browser-only personal ledger",
+  "scripts": {
+    "start": "node serve.cjs --open",
+    "build": "esbuild scripts/sdk.js --bundle --platform=browser --minify --outfile=static/vendor/neon.js",
+    "test": "node tests/test_growth.mjs && node tests/browser.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Niewei-Yang/local-bill-analyzer.git"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Niewei-Yang/local-bill-analyzer/issues"
+  },
+  "dependencies": {
+    "@e965/xlsx": "^0.20.3",
+    "@neon/neon-js": "^0.10.3",
+    "papaparse": "^5.7.1",
+    "sql.js": "^1.17.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0"
+  },
+  "private": true
+}

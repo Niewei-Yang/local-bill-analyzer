@@ -27,10 +27,15 @@ try {
         const meta = await page.locator('#dailyGrowthMeta').textContent();
         if (granularity === 'month') assert.ok(meta.includes('4,500.00'));
         await dots.first().focus();
-        assert.ok((await page.locator('#dailyGrowthPoint').textContent()).includes('当日消费'));
+        assert.ok((await page.locator('#dailyGrowthPoint').textContent()).includes(granularity === 'month' ? '当日净支出' : '当日消费'));
         const expectedHint = await page.evaluate(() => {
           const { chartDetail, bounds } = state.growthContext;
           const point = cumulativeDailyPoints(chartDetail.trend, bounds)[0];
+          if (state.growthContext.dashboard.granularity === 'month') {
+            const diff = Math.round((point.total - point.planned) * 100);
+            const progress = diff ? (diff > 0 ? '多花 ' : '少花 ') + money.format(Math.abs(diff) / 100) : '与计划持平';
+            return '当日净支出 ' + money.format(point.daily) + ' · ' + progress;
+          }
           const delta = Math.round((point.daily - dailyBudget(point.day)) * 100) / 100;
           return `当日消费 ${point.daily.toFixed(2)} 元，${delta > 0 ? '超出计划' : delta < 0 ? '小于计划' : '与计划持平'} ${Math.abs(delta).toFixed(2)} 元`;
         });

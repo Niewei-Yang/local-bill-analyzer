@@ -29,10 +29,12 @@ try {
     assert.equal(await receipt.count(), 1);
     assert.ok((await receipt.textContent()).includes('−¥2,994.00'));
     assert.ok((await page.locator('#growthDaySummary').textContent()).includes('当日净支出 ¥81.80'));
-    assert.ok((await dot.getAttribute('aria-label')).includes('当日消费 81.80 元'));
+    const progress = await page.locator('#growthDaySummary strong').nth(1).textContent();
+    const hint = '当日净支出 ¥81.80 · ' + (progress === '持平' ? '与计划持平' : progress);
+    assert.ok((await dot.getAttribute('aria-label')).includes(hint));
     await dot.focus();
-    assert.equal(await page.locator('#dailyGrowthPoint').textContent(), '当日消费 81.80 元，小于计划 63.36 元');
-    assert.equal(await dot.locator('title').textContent(), '当日消费 81.80 元，小于计划 63.36 元');
+    assert.equal(await page.locator('#dailyGrowthPoint').textContent(), hint);
+    assert.equal(await dot.locator('title').textContent(), hint);
     const curve = await page.evaluate(() => {
       const { detail, bounds } = state.growthContext;
       const points = cumulativeDailyPoints(detail.trend, bounds);

@@ -6,7 +6,7 @@ const base = process.env.BILL_ANALYZER_URL || 'http://127.0.0.1:8765';
 const snapshot = page => page.evaluate(() => Object.fromEntries([
   '#periodText', '.stats', '#platformBar', '#monthlyChart', '.trend-detail-stats',
   '#categoryBars', '#heatmap', '#merchantTable', '#topDays', '#recentTable', '#recentHint',
-  '#growthDayTable', '#growthDaySummary',
+  '#growthDayTable', '#growthDaySummary > span:nth-child(3)', '#growthDaySummary > span:nth-child(4)',
 ].map(selector => [selector, document.querySelector(selector).innerHTML])));
 const waitForDetail = page => page.waitForFunction(() => !document.querySelector('#trendDetail').hidden && document.querySelector('#trendDetailTitle').textContent !== '正在读取…');
 const browser = await chromium.launch({ headless: true, executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' });

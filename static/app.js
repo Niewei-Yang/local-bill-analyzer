@@ -5,6 +5,7 @@ const state = {
   detailRequest: 0,
   recentRequest: 0,
   growthDayRequest: 0,
+  growthDay: null,
   growthFilterRequest: 0,
   selectedPeriodId: null,
   recentContext: null,
@@ -131,6 +132,7 @@ function cumulativeDailyPoints(trend, bounds, monthlyBudget = state.monthlyBudge
 
 function clearGrowthDay() {
   state.growthDayRequest += 1;
+  state.growthDay = null;
   $("#growthDayDetail").hidden = true;
   document.querySelectorAll(".growth-point.selected").forEach(dot => {
     dot.classList.remove("selected");
@@ -138,14 +140,38 @@ function clearGrowthDay() {
   });
 }
 
+function planComparison(point) {
+  const cents = Math.round(point.total * 100) - Math.round(point.planned * 100);
+  return {
+    text: cents ? `${cents > 0 ? "多花" : "少花"} ${money.format(Math.abs(cents) / 100)}` : "持平",
+    tone: cents > 0 ? "over" : cents < 0 ? "under" : "",
+  };
+}
+
+function renderMonthDaySummary({ point, gross, income }) {
+  const comparison = planComparison(point);
+  const metrics = [
+    ["当日净支出", money.format(point.daily), "net"],
+    ["较计划累计", comparison.text, comparison.tone],
+    ["当日总支出", money.format(gross), ""],
+    ["当日收入", money.format(income), ""],
+  ];
+  $("#growthDaySummary").replaceChildren(...metrics.map(([label, value, tone]) => {
+    const cell = make("span", label + " ");
+    cell.append(make("strong", value, tone));
+    return cell;
+  }));
+}
+
 async function openGrowthDay(point, dot, context) {
   clearGrowthDay();
   const request = state.growthDayRequest;
+  state.growthDay = { point };
   dot.classList.add("selected");
   dot.setAttribute("aria-pressed", "true");
   $("#growthDayDetail").hidden = false;
   setText("#growthDayTitle", `${point.day} 消费明细`);
-  setText("#growthDaySummary", "正在读取当天支出和退款…");
+  setText("#growthDaySummary", "正在读取当天收支…");
   $("#growthDayTable").replaceChildren();
   try {
     const items = [];
@@ -166,7 +192,11 @@ async function openGrowthDay(point, dot, context) {
     const refunds = rows.filter(item => item.is_refund);
     const receipts = rows.filter(isWechatIncome);
     const amount = list => list.reduce((sum, item) => sum + item.amount_cents, 0) / 100;
-    setText("#growthDaySummary", rows.length
+    if (state.growthContext.dashboard.granularity === "month") {
+      const income = items.filter(item => item.direction === "income" && !item.is_refund);
+      Object.assign(state.growthDay, { gross: amount(expenses), income: amount(income) });
+      renderMonthDaySummary(state.growthDay);
+    } else setText("#growthDaySummary", rows.length
       ? `${expenses.length} 笔支出 ${money.format(amount(expenses))} · ${refunds.length} 笔退款 ${money.format(amount(refunds))} · ${receipts.length} 笔微信收款 ${money.format(amount(receipts))} · 当日净支出 ${money.format(amount(expenses) - amount(refunds) - amount(receipts))}`
       : "当天没有支出、退款或微信收款，累计净支出保持不变。");
     fillTable("#growthDayTable", rows, [
@@ -203,12 +233,25 @@ function renderDailyGrowth(detail, period, dashboard, bounds, preserveDay = fals
   const actualPoints = points.filter(point => point.day <= bounds.end);
   const latest = actualPoints.at(-1)?.total || 0;
   setText("#dailyGrowthMeta", `${monthly ? "月" : "周"}额度 ${money.format(budget)} · 累计净支出 ${money.format(latest)} · ${latest > budget ? "超出" : "剩余"} ${money.format(Math.abs(budget - latest))} · 校内税后收入累计 ${money.format(actualPoints.at(-1)?.schoolIncome || 0)}${monthly ? (chartDetail !== detail ? " · 此图已排除单笔 ≥ 1000 元支出" : "") : `（${money.format(state.monthlyBudget)} ÷ 当月天数，按周一至周日逐日相加）`}`);
+  const monthHint = point => {
+    const { text, tone } = planComparison(point);
+    return { net: "当日净支出 " + money.format(point.daily), progress: tone ? text : "与计划持平", tone };
+  };
   const describe = point => {
+    if (monthly) {
+      const { net, progress } = monthHint(point);
+      return net + " · " + progress;
+    }
     const delta = Math.round((point.daily - dailyBudget(point.day)) * 100) / 100;
     return `当日消费 ${point.daily.toFixed(2)} 元，${delta > 0 ? "超出计划" : delta < 0 ? "小于计划" : "与计划持平"} ${Math.abs(delta).toFixed(2)} 元`;
   };
   const showPoint = (point, income = false) => {
     const readout = $("#dailyGrowthPoint");
+    if (monthly && !income) {
+      const { net, progress, tone } = monthHint(point);
+      readout.replaceChildren(make("strong", net, "net"), " · ", make("strong", progress, tone));
+      return;
+    }
     if (!income) {
       readout.textContent = describe(point);
       return;
@@ -238,6 +281,11 @@ function renderDailyGrowth(detail, period, dashboard, bounds, preserveDay = fals
     svg.append(svgNode("line", { x1: margin.left, x2: width - margin.right, y1: y(value), y2: y(value), class: "chart-grid" }));
     svg.append(svgNode("text", { x: margin.left - 10, y: y(value) + 4, "text-anchor": "end", class: "chart-muted" }, compactAmount(value)));
   }
+  if (monthly) points.forEach(({ day }, index) => {
+    if (!index || new Date(day).getUTCDay() !== 1) return;
+    svg.append(svgNode("line", { x1: x(index), x2: x(index), y1: margin.top, y2: height - margin.bottom,
+      class: "growth-week-divider", "aria-hidden": "true" }));
+  });
   svg.append(svgNode("line", { x1: margin.left, x2: width - margin.right, y1: y(budget), y2: y(budget), class: "growth-budget" }));
   svg.append(svgNode("text", { x: width - margin.right, y: y(budget) - 9, "text-anchor": "end", class: "growth-budget-label" }, `${monthly ? "月" : "周"}额度 ${money.format(budget)}`));
   svg.append(svgNode("path", { d: points.map((point, index) => `${index ? "L" : "M"}${x(index)},${y(point.planned)}`).join(" "), class: "growth-plan" }));
@@ -249,6 +297,8 @@ function renderDailyGrowth(detail, period, dashboard, bounds, preserveDay = fals
     if (point.day === selectedDay) {
       dot.classList.add("selected");
       dot.setAttribute("aria-pressed", "true");
+      state.growthDay.point = point;
+      if (monthly && state.growthDay.gross !== undefined) renderMonthDaySummary(state.growthDay);
     }
     dot.append(svgNode("title", {}, describe(point)));
     ["mouseenter", "focus", "click"].forEach(event => dot.addEventListener(event, () => showPoint(point)));
